@@ -1,0 +1,1166 @@
+\documentclass[11pt]{article}
+
+\usepackage[final]{acl}
+
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\setlength\titlebox{9cm}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}
+\newtheorem{claim}{Claim}
+\newtheorem{assumption}{Assumption}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\todo}[1]{\textcolor{blue}{\textit{[TODO: #1]}}}
+\newcommand{\placeholderbox}[2][0.22\textheight]{%
+  \fbox{%
+    \parbox[c][#1][c]{0.95\linewidth}{%
+      \centering
+      \textbf{Placeholder Figure / Diagram}\\[0.6em]
+      #2
+    }%
+  }%
+}
+\newcommand{\metricplaceholder}{\texttt{[metric]}}
+\newcommand{\resultplaceholder}{\texttt{[result]}}
+\newcommand{\tabrow}{%
+  \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder}
+\newcommand{\tabrowfour}{%
+  \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder & \resultplaceholder}
+\newcommand{\aggcell}{\texttt{[m\,\scriptsize$\pm$\,s]}}
+\newcommand{\methodname}{\textsc{AixelAsk-Local}}
+\newcommand{\encY}{\mathrm{enc}_{Y}}
+\newcommand{\bits}{\{0,1\}^{*}}
+\newcommand{\bitn}[1]{\{0,1\}^{#1}}
+\newcommand{\encQ}{\mathrm{enc}_{Q}}
+\newcommand{\encT}{\mathrm{enc}_{T}}
+\newcommand{\size}{\mathrm{size}}
+\newcommand{\depth}{\mathrm{depth}}
+\newcommand{\defeq}{\stackrel{\mathrm{def}}{=}}
+\newcommand{\Dec}{\mathrm{Dec}}
+
+\title{Reinforcing AixelAsk: RL Fine-Tuning for Correct, Valid, and Shallow DAGs in Large-Table QA}
+
+\author{
+  \textbf{Ofek Israeli} \\
+  ID: 313292617 \\
+  \texttt{ofeki@mail.tau.ac.il} \\
+  \\[0.6em]
+  \textbf{Anna Samoilovitch} \\
+  ID: 211870977 \\
+  \texttt{samoilovitch@mail.tau.ac.il} \\
+  \\[0.6em]
+  \textbf{Tal Weiss} \\
+  ID: 323131268 \\
+  \texttt{talweiss2@mail.tau.ac.il}
+}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{Moodle Group Number:} \todo{insert Moodle group number} \\
+\textbf{Code Repository (optional):} \url{https://github.com/Ofek-Israeli/AixelAsk}
+
+\begin{abstract}
+The subject should be extending the original paper (AixelAsk) by RL fine-tuning with three signals: correctness, DAG validity and DAG depth.
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+\todo{Introduce the problem, explain why it matters, state the high-level idea, and preview the main findings. Keep the research question explicit and non-trivial.}
+
+\paragraph{Research question.}
+\todo{State the main research question in one or two sentences.}
+
+\paragraph{Contributions / scope.}
+\todo{List the concrete scope of the project and what is actually evaluated. Avoid overclaiming.}
+
+\begin{figure}[t]
+  \centering
+  \placeholderbox{\todo{Replace with either (i) a motivating example, (ii) a high-level pipeline figure, or (iii) an early main-result figure.}}
+  \caption{Early-page figure placeholder. Use this slot only if the figure materially improves understanding.}
+  \label{fig:teaser}
+\end{figure}
+
+\section{Related Work}\label{sec:related}
+A large body of recent work improves complex question answering by decomposing a difficult problem into simpler intermediate steps. QDMR introduced an explicit step-by-step representation of question decomposition, providing an early formalization of multi-step reasoning in QA \citep{wolfson2020break}. Later prompting-based approaches such as Decomposed Prompting \citep{khot2023decomposed}, Least-to-Most Prompting \citep{zhou2023least}, and Plan-and-Solve \citep{wang2023plan} showed that large language models can benefit substantially from first breaking a task into subproblems and then solving them in sequence. These methods established decomposition as a strong strategy for complex reasoning, but they are primarily organized as chains: each step depends on the previous one, and the overall computation is usually executed sequentially. For the present project, they are important baselines because they demonstrate the value of explicit planning while also motivating a richer execution structure than a purely linear reasoning trace.
+
+The closest line of work is graph-structured reasoning for large-table QA, especially AixelAsk \citep{zhang2025aixelask}. AixelAsk decomposes a question into a directed acyclic graph (DAG) whose nodes correspond to execution steps, combines this with row- and column-level retrieval over large tables, and performs final reasoning using intermediate states passed along DAG edges. This makes AixelAsk especially relevant because it moves beyond chain-style decomposition and treats multi-step table reasoning as a dependency graph over subquestions. It also departs from coarse document-style retrieval by retrieving fine-grained table regions, which is crucial when large tables exceed the practical context limits of direct prompting. Our project is positioned directly in this setting: like AixelAsk, it studies DAG-based decomposition and row/column retrieval for large-table QA, but it evaluates that paradigm under an additional lens of execution efficiency, controlled configuration, and reproducible experimentation.
+
+A second relevant axis concerns how reasoning is coupled with retrieval or external actions. IRCoT \citep{trivedi2023interleaving} and ReAct \citep{yao2023react} interleave reasoning with retrieval or tool use, showing that intermediate steps can guide the acquisition of new evidence instead of relying on a single retrieve-then-read pass. In table QA, BINDER \citep{cheng2023binding}, ReAcTable \citep{zhang2024reactable}, and DATER \citep{ye2023dater} go further by translating questions into executable programs or decomposed evidence-and-question pipelines. These systems are often powerful, but they are also more schema-dependent: their success can hinge on whether the table schema is sufficiently explicit and whether the generated program is executable. AixelAsk explicitly contrasts itself with such code-driven methods and instead adopts a more schema-light, reasoning-driven framework. That distinction is central here as well. The present project is not trying to compete with full program synthesis over tables; rather, it studies whether a schema-light DAG of subquestions, combined with fine-grained retrieval, offers a cleaner and more scalable abstraction for large-table QA.
+
+A third relevant line of work focuses on reasoning directly over tabular intermediates. Chain-of-Table \citep{wang2024chain} updates the table itself during the reasoning process, making the intermediate state structured rather than purely textual. DATER \citep{ye2023dater} similarly emphasizes sub-evidence extraction for table QA. These methods are important because they show that table reasoning benefits from preserving table structure during intermediate computation. However, they are still largely sequential and do not directly target parallel execution over independent subproblems. By contrast, the present project treats the DAG not only as a reasoning representation but also as an execution object: independent nodes can be scheduled together, retrieved together, and reasoned over concurrently.
+
+Finally, recent systems work on LLM serving is relevant because this project studies not only reasoning quality but also execution behavior. Systems such as Orca \citep{yu2022orca} and vLLM/PagedAttention \citep{kwon2023pagedattention} show that careful scheduling, selective batching, and KV-cache-aware memory management can substantially improve throughput for autoregressive inference. Related data systems work, including PALIMPZEST \citep{liu2025palimpzest} and LOTUS \citep{patel2025lotus}, similarly highlights that execution planning and optimization matter when LLM calls become part of a larger pipeline. These works do not solve large-table QA in the AixelAsk sense, but they sharpen the systems perspective of this project: once question decomposition is represented as a DAG, the choice between sequential and batched or parallel execution becomes a first-class design decision rather than a mere implementation detail.
+
+Overall, prior work suggests four useful axes for positioning this project: chain versus DAG decomposition, coarse text retrieval versus row/column table retrieval, schema-dependent code execution versus schema-light reasoning, and sequential versus batched or parallel execution. The project's niche is the intersection of these axes: it studies AixelAsk-style large-table QA as a graph-structured reasoning problem whose execution strategy can itself be redesigned and evaluated. That framing is narrow enough to be experimentally manageable, but distinct enough to support a meaningful comparison of structure, efficiency, and reproducibility in LLM-based table QA.
+
+\section{Task and Formal Setup}\label{sec:setup}
+
+We study \emph{large-table question answering} (LTQA): given a natural-language question \(q\) and a structured table \(T\), the goal is to produce the correct answer \(\hat{y}\) when direct full-table prompting is often inaccurate, expensive, or impossible within the effective context budget. Following AixelAsk \citep{zhang2025aixelask}, we treat LTQA as a three-part problem: decompose the question into executable subquestions, retrieve small row/column-localized sub-tables relevant to those subquestions, and perform stepwise reasoning over the resulting intermediate states. Our project keeps this high-level formulation but studies it under a local, configurable execution framework whose key methodological difference is a frontier-based executor that exposes concurrency among independent DAG nodes.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{images/Image1.png}
+  \caption{Motivating figure: large-table QA challenge and DAG-based solution pipeline.}
+  \label{fig:teaser-ltqa}
+\end{figure*}
+
+\subsection{Task Definition}\label{subsec:task-def}
+
+Let \(T=(S,R)\), where \(S=(c_1,\dots,c_m)\) is the ordered set of column headers and \(R=(r_1,\dots,r_n)\), \(r_i=(t_{i1},\dots,t_{im})\), is the ordered set of rows. Each example is \(x=(q,T,y^\star)\), where \(q\) is a natural-language question and \(y^\star\) is the gold answer.
+
+We focus on the \emph{large-table} regime. Let \(\tau(T)\) denote the token length of a fixed serialization of~\(T\). The task family is
+\[
+\mathcal{X}_{\mathrm{LTQA}}(\tau_0)
+  =\bigl\{(q,T,y^\star)\!: \tau(T)\ge \tau_0\bigr\},
+\]
+where \(\tau_0\) marks the threshold beyond which selective retrieval becomes necessary. In the original AixelAsk setting, this includes filtered datasets such as WikiTQ-4k and augmented large-table variants such as WikiTQ+ \citep{zhang2025aixelask}; in our local module, the supported dataset families are WikiTQ-4k, WikiTQ+, a Scalability collection organized by table-token buckets, or a custom single-file QA dataset in the same question-answer format.
+
+The output space \(\mathcal{Y}\) contains short strings, numbers, entities, dates, or short phrases. Evaluation is defined on normalized answers. Let \(N:\mathcal{Y}\to\widetilde{\mathcal{Y}}\) be a task-appropriate normalization map that lowercases strings, strips superficial formatting, and normalizes numeric answers when applicable. A prediction \(\hat{y}\) is counted as correct iff \(N(\hat{y})=N(y^\star)\). This yields the per-example correctness indicator \(\mathrm{Corr}(x,\hat{y})=\mathbb{I}[N(\hat{y})=N(y^\star)]\).
+
+A successful solution in our setting must satisfy three requirements. First, it should produce a correct final answer. Second, it should admit a valid executable intermediate computation rather than an opaque one-shot response. Third, it should do so efficiently, since LTQA is constrained by finite context length, multiple LLM calls, and retrieval overhead. Accordingly, the paper evaluates both answer quality and the structure and cost of the computation trace used to derive the answer.
+
+\subsection{DAG-Based Formulation}\label{subsec:dag-formulation}
+
+We represent the solution plan for a question as a directed acyclic graph \(G=(V,E)\), following the AixelAsk decomposition module \citep{zhang2025aixelask}. Each node \(v\in V\) is an executable subtask and each edge \((u,v)\in E\) means that the output of~\(u\) is required before~\(v\) can execute.
+
+Each node has the form \(v=(i,\tilde{q}_i,\alpha_i)\), where \(i\) is a unique identifier, \(\tilde{q}_i\) is a schema-linked subquestion, and \(\alpha_i\in\{\textsc{Retrieval},\textsc{Reasoning}\}\) is the node type. A retrieval node returns a localized sub-table \(\Gamma_i\subseteq T\), obtained by selecting relevant rows and columns and mapping them back to the original table layout. A reasoning node returns an intermediate state
+\[
+s_i=\mathcal{G}_\theta\!\bigl(\tilde{q}_i,\;
+  \{s_u\}_{u\in\mathrm{pred}(i)},\;
+  \{\Gamma_u\}_{u\in\mathrm{pred}(i)}\bigr),
+\]
+where \(\mathcal{G}_\theta\) is the reasoning model and \(\mathrm{pred}(i)\) denotes the predecessor set of node~\(i\). The final answer is produced from the terminal reasoning nodes:
+\[
+\hat{y}=\mathcal{F}_\theta\!\bigl(q,\;\{s_v:v\in\mathrm{term}(G)\}\bigr).
+\]
+
+A valid DAG in this project must satisfy: (i) acyclicity; (ii) unique node identifiers; (iii) well-typed nodes; (iv) well-formed edge references; and (v) reasoning terminals, so that final aggregation is defined on semantic states rather than on raw retrieved fragments. These constraints match the role of the DAG as both a reasoning object and an execution object.
+
+The execution role is central to our project. Let \(C_{t-1}\) be the set of completed nodes before wave~\(t\). The ready frontier is
+\[
+F_t\!=\!\bigl\{v\!\in\! V:\mathrm{pred}(v)\!\subseteq\! C_{t-1},\;
+  v\!\notin\! C_{t-1}\bigr\}.
+\]
+All nodes in \(F_t\) are dependency-satisfied and may therefore be executed concurrently, subject to resource limits. This lets us evaluate not only correctness but also graph validity, depth, node count, frontier width, latency, and token cost. In other words, the DAG is not merely explanatory structure; it directly determines the runtime schedule.
+
+\begin{claim}[Polylogarithmic-depth DAG existence under an $\mathbf{NC}^{k}$ assumption]
+  \label{clm:nc-dag}
+  Assume the encoding, local-recoverability, executor-expressivity, and terminal-aggregation conditions from Appendix~\ref{app:formal-proofs}. Assume further that there exist \(k\ge 1\) and a polynomial-size Boolean circuit family of depth \(O(\log^{k} n)\) that, on input the binary encoding \(x(q,T)\), computes an encoded exact answer \(\encY(A(q,T))\). Then, for every valid LTQA instance \((q,T)\) satisfying these assumptions, there exists a valid solution DAG \(G_{q,T}\) such that execution of \(G_{q,T}\) on \((q,T)\) outputs the exact answer \(A(q,T)\), with
+  \[
+  |V(G_{q,T})| \le \operatorname{poly}(|x(q,T)|),
+  \]
+  \[
+  \mathrm{depth}(G_{q,T}) = O(\log^{k}|x(q,T)|).
+  \]
+  \end{claim}
+
+  
+  
+  \paragraph{Proof sketch.}
+  Fix an instance \((q,T)\), and let \(x(q,T)\) be its binary encoding. By assumption, there is a polynomial-size circuit of depth \(O(\log^{k}|x(q,T)|)\) whose output encodes the exact answer. The proof constructs a DAG that simulates this circuit inside the LTQA execution model.
+  
+  First, localized retrieval nodes recover the bits of the table encoding from \(T\), while constant source nodes provide the fixed bits of the question-dependent prefix of \(x(q,T)\). Together these nodes expose the full encoded input \(x(q,T)\) to the graph. Next, each Boolean gate of the circuit is replaced by a reasoning node computing the same Boolean operation, with edges preserving the circuit wiring. Hence the resulting layer computes exactly the same output bits as the original circuit. A final decoding node converts the padded output string back to \(F(x(q,T))=\encY(A(q,T))\), and one last node applies \(\encY^{-1}\), yielding \(A(q,T)\).
+  
+  Correctness follows by induction over a topological ordering of the circuit gates. The size bound is polynomial because the DAG contains one node per circuit gate, plus only linear overhead for retrieval, input exposure, and decoding. The depth bound is preserved up to an additive constant: the circuit-simulation layer contributes \(O(\log^{k}|x(q,T)|)\), and the retrieval/input and decoding layers add only \(O(1)\) more levels. The full formal construction and proof are given in Appendix~\ref{app:formal-proofs}.
+
+
+\section{Method}\label{sec:method}
+
+{\color{SeaGreen}\textbf{Comment.} GRPO may be extended with a primal-dual scheme for constrained RL: the primal update applies GRPO to a Lagrangian reward that combines task reward with an adaptive over-budget length penalty, while the dual update adjusts the penalty multiplier to enforce a target average token budget. Using a clipped cost avoids over-penalizing already short responses and makes training more stable than a standard linear-cost primal-dual formulation. We chose not to adopt this approach in order to preserve the simplicity of this project.}
+
+\methodname\ is a local, reproducible reimplementation of the AixelAsk idea. It preserves the same decomposition--retrieval--reasoning structure, but makes prompt choices, split semantics, sampling settings, and execution policy explicit and configurable. The main methodological difference from the upstream sequential loop is that our executor processes the DAG in frontier waves and batches work whenever dependencies allow.
+
+\subsection{Overall Pipeline}\label{subsec:overall-pipeline}
+
+The pipeline maps \((q,T)\) to \(\hat{y}\) in six stages.
+
+\paragraph{(1) Compact table metadata.}
+The system builds a compact metadata view from the schema and a small number of sampled rows. This provides the DAG generator with enough table context to plan subquestions without serializing the entire table.
+
+\paragraph{(2) DAG generation.}
+A language model receives the question, the compact table metadata, and vendored few-shot examples, and outputs a JSON DAG. In contrast to the original AixelAsk paper discussion of question-type-aware prompting, the local module uses a single prompt interface without a separate classifier; the model itself chooses the graph structure from the question and in-context examples.
+
+\paragraph{(3) Validation and schema linking.}
+The generated graph is checked for JSON validity, acyclicity, typed terminals, and well-formed references. Invalid generations are retried up to a fixed budget. Accepted node texts are then refined by schema linking so that attribute mentions align better with the actual table headers.
+
+\paragraph{(4) Retrieval preparation.}
+The table is converted into row descriptions and column descriptions. These descriptions are embedded once and cached, so retrieval does not repeatedly re-encode the same table.
+
+\paragraph{(5) Frontier-based execution.}
+The validated DAG is executed in topological waves. Retrieval nodes in the same frontier share batched embedding calls, while reasoning nodes in the same frontier are issued concurrently to the serving backend.
+
+\paragraph{(6) Final answer synthesis and logging.}
+The states of terminal reasoning nodes are aggregated into the final answer. The run also writes answer-level outputs, graph-level statistics, and provenance metadata.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[
+    >=Latex,
+    font=\small,
+    node distance=4mm and 5mm,
+    box/.style={draw, rounded corners, align=center, minimum height=7mm, minimum width=15mm, fill=blue!5},
+    box2/.style={draw, rounded corners, align=center, minimum height=7mm, minimum width=18mm, fill=green!6},
+    io/.style={draw, rounded corners, align=center, minimum height=7mm, minimum width=15mm, fill=gray!10}
+]
+\node[io] (inp) {Question\\Table};
+\node[box, right=of inp] (meta) {Meta};
+\node[box, right=of meta] (dag) {DAG};
+\node[box, right=of dag] (val) {Validate};
+\node[box2, below=6mm of dag] (ret) {Row/col\\RAG};
+\node[box2, right=of ret] (exe) {Frontier\\exec.};
+\node[io, right=of val] (out) {Answer\\stats};
+
+\draw[->, thick] (inp) -- (meta);
+\draw[->, thick] (meta) -- (dag);
+\draw[->, thick] (dag) -- (val);
+\draw[->, thick] (val.south) |- (ret.north);
+\draw[->, thick] (ret) -- (exe);
+\draw[->, thick] (exe) -| (out.south);
+\draw[->, thick] (val) -- (out);
+\end{tikzpicture}%
+}
+\caption{Compact overview of \methodname.}
+\label{fig:method-overview}
+\end{figure}
+
+\subsection{Differences from the Original Repository}\label{subsec:diffs-from-original}
+
+Several features required for this project were not available in the original AixelAsk repository and had to be implemented from scratch.
+
+\paragraph{Parallel DAG execution.}
+The original codebase executes DAG nodes sequentially. We implemented a frontier-based parallel executor that processes all independent nodes in each topological wave concurrently (Section~\ref{subsec:dag-gen-exec}).
+
+\paragraph{Local embedding model.}
+The original system calls the OpenAI API with \texttt{text-embedding-3-small} for all retrieval embeddings. To eliminate per-query API costs and reduce latency, we replaced it with a locally served \texttt{nomic-ai/nomic-embed-text-v1} model. In our dual-GPU pod one GPU runs the LLM and the other serves the embedding model, so embedding calls never compete with reasoning calls for accelerator resources.
+
+\paragraph{Few-shot selection without a trained classifier.}
+The original paper describes a RoBERTa-based classifier trained on 500 manually annotated examples to route each question to parallel, sequential, or hybrid few-shot examples. Neither the classifier weights nor the annotation data were released. Rather than attempting to reproduce or negotiate access to these artifacts, we adopted a simpler baseline: a single prompt that presents all few-shot examples together, letting the model choose the appropriate DAG structure from the combined evidence. The original DAG-generation prompt is reproduced in Appendix~\ref{app:original-prompt}; our extended few-shot variant is in Appendix~\ref{app:extended-prompt}.
+
+\paragraph{No node-merging optimization.}
+The paper mentions two node-merging strategies---merging sibling nodes with a shared predecessor and merging sequential parent--child pairs---but treats them as future work, not implemented features. The repository matches this: after DAG generation, nodes are processed one by one with no structural optimization pass, no node-merging logic, and no related flags or configuration options. Our reimplementation therefore faithfully mirrors the original execution model in this respect.
+
+\subsection{DAG Generation and Execution}\label{subsec:dag-gen-exec}
+
+The DAG generator is prompt-driven and uses vendored templates copied into the local module. The default setting uses the standard DAG-generation prompt together with a mixed few-shot block formed by concatenating two parallel, two sequential, and two hybrid examples. We expose two orthogonal structural variants. The first is a \emph{min-depth} prompt variant, which differs from the standard template by a single added instruction encouraging a minimal-depth DAG that maximizes opportunities for parallel execution. The second is a \emph{parallel/hybrid extended} few-shot variant, which removes sequential examples and instead concatenates the standard parallel and hybrid examples with extended parallel and hybrid examples. These two knobs are orthogonal: one changes only the instruction text and the other changes only the few-shot evidence.
+
+Each generation is validated. Invalid JSON, cyclic graphs, or graphs with non-reasoning terminals are rejected and retried up to a fixed maximum of ten attempts. If all retries fail, the system falls back to a no-plan reasoning path. This makes validity rate and retry count measurable outcomes of the method rather than hidden implementation details.
+
+Retrieval follows AixelAsk in operating over row and column descriptions rather than over the full table \citep{zhang2025aixelask}. For each retrieval node, candidate rows and columns are selected by combining semantic similarity with lexical overlap, then remapped into a compact sub-table \(\Gamma_i\). This preserves table structure while greatly reducing the reasoning input size.
+
+The main implementation change is the frontier scheduler. At each wave, the system computes the ready set, caps it by a configurable in-flight bound, batches retrieval-node embedding calls, and issues concurrent reasoning requests for ready reasoning nodes. This preserves the dependency semantics of the DAG while exposing backend-side batching opportunities.
+
+\subsection{Training / Adaptation}\label{subsec:training}
+
+The default experiments are prompt-based. Optionally, the same pipeline supports GRPO with LoRA or QLoRA adapters to improve DAG quality and downstream answer quality. For a sampled completion \(z\), we use the reward
+\[
+r(z)=
+w_{\mathrm{correct}}\,r_{\mathrm{correct}}(z)
++ w_{\mathrm{valid}}\,r_{\mathrm{valid}}(z)
+- w_{\mathrm{depth}}\,\mathrm{depth\_term}(z).
+\]
+The reference weights are \(w_{\mathrm{correct}}\!=\!1.0\), \(w_{\mathrm{valid}}\!=\!0.5\), and \(w_{\mathrm{depth}}\!=\!0.1\).
+The shipped training defaults use LoRA rank \(16\), 4-bit quantization, gradient checkpointing, group size \(8\), temperature \(0.7\), maximum completion length \(1024\), and global seed \(42\). Best-checkpoint selection is based on validation evaluation when a non-empty validation split exists.
+
+When training is used, we also maintain a tiny overfit proof-of-concept on \(16\) examples. Its purpose is not generalization but plumbing validation: reward should increase, train correctness should approach near-perfect performance on the tiny subset, and DAG validity should become high. If no adaptation experiment is reported in the paper, this subsection can be removed without affecting the rest of the method.
+
+\subsection{Baselines and Ablation Axes}\label{subsec:ablations}
+
+The primary system uses the standard DAG prompt, the standard mixed few-shot block, schema linking, row/column retrieval, and frontier-based execution.
+
+The first controlled baseline is the \emph{min-depth prompt} variant, which changes only the instruction line encouraging shallow, maximally parallel DAGs. The second is the \emph{parallel/hybrid extended few-shot} variant, which changes only the few-shot composition. If training is enabled, a third comparison evaluates the best adapted checkpoint against the prompt-only reference system on the same held-out test split.
+
+For broader context, we also compare against the literature baselines reported by AixelAsk when discussing results, including code-driven methods such as Binder and ReAcTable, LM-based methods such as DATER and Chain-of-Table, and large-table execution systems such as DocETL, LOTUS, and Galois \citep{zhang2025aixelask,ye2023dater,wang2024chain,zhang2024reactable}. However, unless these methods are rerun locally under matched conditions, they are treated as contextual rather than as part of the paired statistical protocol.
+
+\section{Experimental Setup}\label{sec:exp}
+
+Every reported number corresponds to a concrete split, model revision, prompt variant, decoding configuration, seed, and output directory.
+
+\subsection{Datasets and Splits}\label{subsec:data-splits}
+
+The module supports three table-QA dataset families: WikiTQ-4k, WikiTQ+, and a Scalability collection organized by table-token buckets. This matches the large-table QA focus of AixelAsk while intentionally excluding TabFact+, since TabFact+ is a fact-verification task rather than a question-answering task and requires different prompts and output semantics.
+
+{\color{SeaGreen}\textbf{Comment.} We decided to discard TabFact+ due to its distinctiveness: In the paper, TabFact+ is framed as large-table fact verification, not ordinary QA: it comes from TabFact, which contains domain-diverse tables paired with fact-checking statements. The authors say the original TabFact tables are usually small, so for TabFact+ they extend medium-sized tables by adding rows, pushing each table to over 8k tokens while preserving factual consistency. They report dataset stats for TabFact+: 255 examples, average table length 8849.75 tokens, 135.48 rows, 9.81 columns, and average question/statement length 23.00 tokens. So the main distinctive aspects are: (1) it is based on fact-checking statements rather than standard answer extraction, and (2) it is an augmented large-table version created by row expansion while keeping factual consistency.}
+
+When used in the AixelAsk style, WikiTQ-4k is formed by filtering WikiTableQuestions to tables with more than \(4\)k serialized tokens, and WikiTQ+ extends medium-sized WikiTQ tables by adding rows so that the expanded tables reach at least \(8\)k tokens while preserving the original answers \citep{zhang2025aixelask}. In the local module, data loading is controlled either by explicit dataset-path symbols or by per-dataset index lists.
+
+Two split modes are supported.
+
+\paragraph{Seeded-ratio mode.}
+Training loads a specified dataset path and splits it deterministically into train and validation according to a configured ratio and seed. Inference loads a separate held-out test path. This mode is suitable only for single-file QA datasets.
+
+\paragraph{Explicit-index mode.}
+Train, validation, and test are defined by explicit per-dataset index lists. This is the preferred mode for final reported results because split membership is fully auditable. The Scalability dataset is supported only in this mode.
+
+Every example carries provenance metadata \((\texttt{source\_dataset},\allowbreak\texttt{source\_file},\allowbreak\texttt{source\_index})\), which is preserved in the result files. Regardless of split mode, train is used only for optimization, validation only for checkpoint selection and monitoring, and test only for final reporting. All inference baselines operate on the test split only.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Split & \# ex. & mean table tok. & mean \(q\) tok. \\
+\midrule
+train & \textit{fill} & \textit{fill} & \textit{fill} \\
+valid & \textit{fill} & \textit{fill} & \textit{fill} \\
+test  & \textit{fill} & \textit{fill} & \textit{fill} \\
+\bottomrule
+\end{tabular}
+\caption{Dataset statistics computed from the resolved manifests used in the experiments.}
+\label{tab:data-stats}
+\end{table}
+
+\subsection{Models, Prompts, and Hyperparameters}\label{subsec:models-hparams}
+
+Unless stated otherwise, inference uses \texttt{mistralai/Mistral-7B-Instruct-v0.3} as the reasoning model and \texttt{nomic-ai/nomic-embed-text-v1} as the embedding model. We used two RTX 5090 GPUs, with an 80\,GB container disk and a 200\,GB volume disk, running the vLLM backend with FLASHINFER as the attention backend. The reasoning model is served through SGLang with tensor parallelism \(1\), static memory fraction \(0.85\), \texttt{float16} inference, and context length \(8192\). This context length is intentionally conservative relative to the model's longer native window in order to keep KV-cache demand modest on a single-GPU setup. The embedding model is loaded locally and used to batch row and column encodings on GPU.
+
+The prompting stack is fully vendored. The DAG generator uses either the standard prompt or the min-depth variant; the few-shot block is either the standard mixed block or the parallel/hybrid extended variant. Final answer synthesis, schema linking, and row/column description construction are all prompt-controlled and versioned locally.
+
+The decoding settings used for LLM calls are part of the reproducibility surface. The reference inference configuration uses temperature \(0.0\), top-\(p=1.0\), top-\(k=0\) (disabled), frequency penalty \(0.0\), presence penalty \(0.0\), and maximum output length \(2048\). The per-request seed is omitted by default (\(-1\) in the config), although a fixed non-negative seed can be supplied for best-effort reproducibility. The executor uses a maximum of \(16\) in-flight DAG nodes and an embedding batch size of \(32\). The thread-pool worker count is \(5\).
+
+If training is enabled, the reference configuration uses the same base model with LoRA or QLoRA adapters, GRPO group size \(8\), temperature \(0.7\), and global seed \(42\). The overfit PoC uses \(16\) examples and a smaller group size \(4\) for speed.
+
+{\color{SeaGreen}\textbf{Comment.} Reference build configuration (verbatim):
+\small
+\begin{verbatim}
+#
+# GRPO hyperparameters
+#
+CONFIG_GRPO_ENABLE=y
+CONFIG_GRPO_NUM_EPOCHS=4
+CONFIG_GRPO_MAX_STEPS=0
+CONFIG_GRPO_BATCH_SIZE_PROMPTS=4
+CONFIG_GRPO_GROUP_SIZE=4
+CONFIG_GRPO_MAX_NEW_TOKENS=1024
+CONFIG_GRPO_TEMPERATURE="0.8"
+CONFIG_GRPO_TOP_P="0.95"
+CONFIG_GRPO_TOP_K=0
+CONFIG_GRPO_CLIP_EPS="0.2"
+CONFIG_GRPO_KL_COEF="0.05"
+CONFIG_GRPO_LR="5e-5"
+CONFIG_GRPO_GRAD_ACCUM=2
+CONFIG_GRPO_SAVE_EVERY_STEPS=10
+CONFIG_GRPO_EVAL_EVERY_STEPS=5
+
+#
+# Reward configuration
+#
+CONFIG_REWARD_WEIGHTED_SUM=y
+CONFIG_REWARD_WEIGHT_CORRECTNESS="1.0"
+CONFIG_REWARD_WEIGHT_VALIDITY="0.5"
+CONFIG_REWARD_WEIGHT_DEPTH="0.1"
+# CONFIG_REWARD_DEPTH_NONE is not set
+CONFIG_REWARD_DEPTH_DIVIDE_BY_MAX=y
+# CONFIG_REWARD_DEPTH_CLAMPED_LINEAR is not set
+CONFIG_REWARD_MAX_DEPTH=10
+# CONFIG_REWARD_CORRECTNESS_PARTIAL_CREDIT is not set
+
+#
+# LoRA / QLoRA configuration
+#
+# CONFIG_TRAIN_USE_4BIT is not set
+CONFIG_TRAIN_USE_GRADIENT_CHECKPOINTING=y
+CONFIG_TRAIN_LORA_R=16
+CONFIG_TRAIN_LORA_ALPHA=32
+CONFIG_TRAIN_LORA_DROPOUT="0.05"
+CONFIG_TRAIN_LORA_TARGET_MODULES="q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
+CONFIG_TRAIN_LORA_BIAS="none"
+\end{verbatim}
+}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{p{0.38\linewidth}p{0.50\linewidth}}
+\toprule
+Item & Value \\
+\midrule
+Reasoning model & \texttt{Mistral-7B-Instruct-v0.3} \\
+Embedding model & \texttt{nomic-embed-text-v1} \\
+Serving backend & SGLang, TP \(=1\), fp16, ctx \(=8192\) \\
+DAG prompt & \texttt{standard} / \texttt{min\_depth} \\
+Few-shot block & \texttt{standard\_all3} / \texttt{parallel\_hybrid\_extended} \\
+Metadata sample rows & \(5\) \\
+Max DAG retries & \(10\) \\
+Inference decoding & temp \(=0.0\), top-\(p=1.0\), top-\(k=0\), freq/pres \(=0.0\) \\
+Max output tokens & \(2048\) \\
+Max in-flight DAG nodes & \(16\) \\
+Embedding batch size & \(32\) \\
+Thread workers & \(5\) \\
+Global seed & \(42\) \\
+Optional training & GRPO + LoRA / QLoRA \\
+\bottomrule
+\end{tabular}
+\caption{Reference configuration used for reproducibility and interpretation.}
+\label{tab:config}
+\end{table}
+
+\subsection{Baselines}\label{subsec:baselines}
+
+We evaluated three baseline configurations. The first used the default setup from the configuration file, with the standard DAG-generation prompt and the standard few-shot set formed by concatenating the parallel, sequential, and hybrid examples, for a total of six examples. The second changed only the DAG-generation prompt, replacing the standard prompt with a variant that explicitly encourages minimal-depth, maximally parallel DAGs, while leaving the few-shot examples unchanged. The third kept the standard DAG-generation prompt but replaced the few-shot set with an extended parallel/hybrid variant, constructed from the parallel examples, the hybrid examples, and an additional extended few-shot file.
+
+The extended examples were written manually rather than generated with AI, in order to reduce the risk of data leakage during inference. In the current setup, this manually prepared material is consolidated into a single extended few-shot file that is used together with the parallel and hybrid example files in the third baseline.
+
+These are controlled comparisons because they preserve dataset, split, serving backend, and test-set membership while changing only one structural factor at a time.
+
+Literature baselines from AixelAsk are used as external points of comparison when discussing effectiveness and cost-efficiency. These include few-shot QA, CoT prompting, Binder, ReAcTable, DATER, Chain-of-Table, TableRAG, DocETL, LOTUS, and Galois \citep{zhang2025aixelask}. They are useful for contextualizing performance, but they are not part of the paired inferential analysis unless rerun locally under matched settings.
+
+\subsection{Evaluation Metrics}\label{subsec:metrics}
+
+The primary metric is normalized exact match,
+\[
+\mathrm{EM}
+=\frac{1}{|\mathcal{D}_{\mathrm{test}}|}
+\!\sum_{x\in\mathcal{D}_{\mathrm{test}}}\!
+\mathrm{Corr}(x,\hat{y}(x)).
+\]
+We additionally report graph validity rate, retry count before obtaining a valid graph, and fallback rate to no-plan reasoning.
+
+For every valid DAG we report structural metrics including depth, node count, number of terminal nodes, maximum frontier width, and number of frontier waves. For systems behavior we report per-example latency, input tokens, output tokens, and, when available, LLM call count. These metrics are essential because the project studies not only answer quality but also the execution consequences of using a DAG rather than a purely sequential trace.
+
+\subsection{Statistical Testing Protocol}\label{subsec:stats}
+
+The unit of analysis is the test example. All inferential tests are paired across identical held-out examples.
+
+For the primary correctness comparison, the null hypothesis is
+\begin{multline*}
+H_0^{\mathrm{acc}}:\;
+\Pr[\text{main correct, baseline wrong}]\\
+=\;\Pr[\text{baseline correct, main wrong}],
+\end{multline*}
+and we test it with McNemar's exact test on paired binary correctness outcomes.
+
+For scalar per-example metrics such as latency, token cost, depth, or node count, we use the paired Wilcoxon signed-rank test. In addition, we report paired bootstrap \(95\%\) confidence intervals for the effect size. Multiple predeclared main-versus-baseline comparisons are corrected with Holm--Bonferroni at family-wise level \(\alpha=0.05\).
+
+If repeated runs across multiple seeds are infeasible, we state this explicitly and interpret the results accordingly: the paired item-level tests remain valid for the fixed realized runs, but they do not fully capture run-to-run variability induced by sampling or server-side batching order. When a test is unstable because of too few discordant pairs or too many ties, we report the paired difference and confidence interval descriptively and mark the comparison as non-inferential.
+
+\subsection{Sanity Checks and Reproducibility}\label{subsec:repro}
+
+When training is used, we require a tiny \(16\)-example overfit run as a sanity check. In overfit-PoC mode the same tiny subset is intentionally used for both training and evaluation, solely to verify end-to-end plumbing. Success means that reward trends upward, train correctness becomes near-perfect, DAG validity becomes high, and checkpoints and curve files are written correctly.
+
+Beyond that, the experiments enforce three invariants. First, \emph{split isolation}: test examples are never used for optimization, and train/validation examples are never processed by the standard inference baselines. Second, \emph{seed audibility}: every run records a global seed and resolved stage-specific seeds, and the decoding configuration is written to the run metadata. Third, \emph{artifact completeness}: each final run retains its config, result JSONL, DAG statistics, logs, and, when applicable, checkpoint metadata, training statistics, and curve files. Model and embedding caches, outputs, and checkpoints live under the persistent workspace path, while temporary compilation scratch is confined to the ephemeral temporary directory.
+
+Because prompts are vendored locally and each output preserves source provenance fields, every reported number can be traced back to an exact configuration and an exact set of examples.
+
+\section{Results}\label{sec:results}
+\todo{Report the main findings clearly and interpret each result relative to the research question and baselines.}
+
+\subsection{Main Quantitative Results}
+\todo{Insert the primary comparison table here.}
+
+\begin{table*}[t]
+  \centering
+  \small
+  \begin{tabular}{l|cc|cc|cc}
+    \toprule
+    Configuration
+      & \multicolumn{2}{c|}{Correctness}
+      & \multicolumn{2}{c|}{Validity}
+      & \multicolumn{2}{c}{Depth} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+      & mean & median
+      & mean & median
+      & mean & median \\
+    \midrule
+    Default           & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    Min-depth prompt  & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    Extended few-shot & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    \methodname       & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    \bottomrule
+  \end{tabular}
+  \caption{Main results: correctness, validity, and depth aggregated across seeds (mean\,$\pm$\,std over seeds 13, 42, 100). See Appendix~\ref{app:detailed-main} for the full per-seed breakdown.}
+  \label{tab:main-results}
+\end{table*}
+
+{\color{SeaGreen}\textbf{Comment.} Original: Mistral-7B: WikiTQ-4k 40.59, WikiTQ+ 32.80, TabFact+ 73.27, WikiSQL+ 81.16.
+We got other baseline values from the original paper due to discarded tabfact+, no classification and another embedding system.}
+
+\begin{table*}[t]
+  \centering
+  \small
+  \begin{tabular}{l|cc|cc|cc|cc}
+    \toprule
+    Configuration
+      & \multicolumn{2}{c|}{Frontier width}
+      & \multicolumn{2}{c|}{Latency (s)}
+      & \multicolumn{2}{c|}{Input tokens}
+      & \multicolumn{2}{c}{Output tokens} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+      & mean & median
+      & mean & median
+      & mean & median
+      & mean & median \\
+    \midrule
+    Default           & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    Min-depth prompt  & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    Extended few-shot & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    \methodname       & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell & \aggcell \\
+    \bottomrule
+  \end{tabular}
+  \caption{Execution statistics: frontier width, latency, input tokens, and output tokens aggregated across seeds (mean\,$\pm$\,std over seeds 13, 42, 100). See Appendix~\ref{app:detailed-exec} for the full per-seed breakdown.}
+  \label{tab:exec-stats}
+\end{table*}
+
+\subsection{DAG Structure and Execution Statistics}
+\todo{Summarize the structural properties of the generated DAGs and, if relevant, their execution behavior.}
+
+\begin{figure}[t]
+  \centering
+  \placeholderbox{\todo{Replace with a figure for DAG statistics such as depth, width, number of nodes, validity rate, or execution efficiency across methods.}}
+  \caption{DAG statistics placeholder.}
+  \label{fig:dag-stats}
+\end{figure}
+
+\subsection{Training Curves / Optimization Diagnostics (if applicable)}
+\todo{Include this subsection only if training is part of the project. Summarize learning dynamics, validation behavior, checkpoint selection, and any overfit-PoC diagnostics.}
+
+\begin{figure}[t]
+  \centering
+  \placeholderbox{\todo{Replace with learning curves. Candidate quantities may include reward, correctness, validity, depth, or loss over training steps.}}
+  \caption{Training-curve placeholder.}
+  \label{fig:train-curves}
+\end{figure}
+
+\subsection{Ablations and Error Analysis}
+\todo{Report the most informative ablations and a concise error analysis. Remove this subsection if it duplicates the main results without adding insight.}
+
+\begin{table}[t]
+  \centering
+  \small
+  \resizebox{\columnwidth}{!}{%
+  \begin{tabular}{lccl}
+    \toprule
+    Condition & Main Metric & Delta & Interpretation \\
+    \midrule
+    \todo{Ablation 1} & \resultplaceholder & \resultplaceholder & \todo{...} \\
+    \todo{Ablation 2} & \resultplaceholder & \resultplaceholder & \todo{...} \\
+    \bottomrule
+  \end{tabular}%
+  }
+  \caption{Ablation placeholder.}
+  \label{tab:ablations}
+\end{table}
+
+\subsection{Statistical Significance Summary}
+\todo{State which differences were tested, which were statistically supported, and which were inconclusive. If no formal tests were run, explicitly state that and report descriptive uncertainty instead.}
+
+\section{Discussion and Limitations}\label{sec:discussion}
+\todo{Interpret the results, connect them back to the research question, discuss limitations honestly, and explain what the evidence does and does not support.}
+
+\paragraph{Failure modes and negative results.}
+\todo{Include only the negative results that are scientifically informative.}
+
+\paragraph{Practical constraints.}
+\todo{Discuss compute, storage, time, or reproducibility constraints if they materially affected the design or conclusions.}
+
+\section{Conclusion}\label{sec:conclusion}
+\todo{Summarize the answer to the research question, the most important empirical takeaways, and the most credible next step.}
+
+\bibliography{custom}
+
+\clearpage
+\section*{AI Usage Disclosure and Reflection}
+\todo{Describe how AI tools were used, what parts were assisted, what verification was done, and why the authors remain responsible for the final content. This section is outside the 8-page main-paper limit.}
+
+\appendix
+\section{Formal Proof of Claim~\ref{clm:nc-dag}}\label{app:formal-proofs}
+
+We use the standard convention that arbitrary mathematical objects and ordered pairs are represented by binary strings, as in Section~0.1 of Arora--Barak \cite{arora2009computational}. We also use the standard bounded-fan-in Boolean-circuit model of Chapter~6 there \cite{arora2009computational}.
+
+\paragraph{LTQA model.}
+Let \(\mathcal Q\) be a set of questions, \(\mathcal T\) a set of tables, \(\mathcal Y\) a set of answers, and let
+\(\mathcal D \subseteq \mathcal Q \times \mathcal T\)
+be the set of valid LTQA instances.
+Let \(A:\mathcal D\to\mathcal Y\) be the exact answer map.
+
+A solution DAG is a finite directed acyclic graph \(G=(V,E)\).
+Each node is a triple
+\(v=(i,\tilde q_i,\alpha_i)\),
+\(\alpha_i\in\{\textsc{Retrieval},\textsc{Reasoning}\}\),
+with unique identifier~\(i\).
+For each node~\(v\), fix an ordered predecessor list
+\(\pi(v)=(u_1,\dots,u_d)\),
+where \((u_j,v)\in E\) for every~\(j\), and every incoming edge to~\(v\) appears exactly once in~\(\pi(v)\).
+
+Every node~\(v\) produces an output object~\(\omega_v\).
+If~\(v\) is a retrieval node, then \(\omega_v\) is a localized subtable \(\Gamma_v\subseteq T\).
+If~\(v\) is a reasoning node, then \(\omega_v\) is a state~\(s_v\).
+A reasoning node computes its state from the ordered tuple of predecessor outputs
+\((\omega_{u_1},\dots,\omega_{u_d})\).
+
+For a Boolean circuit~\(C\), \(\depth(C)\) denotes the maximum number of gates on a directed path from an input vertex to a designated output vertex.
+For a finite DAG~\(G\), \(\depth(G)\) denotes the maximum number of vertices on a directed path in~\(G\).
+
+\paragraph{Assumptions.}
+
+\medskip
+\noindent
+\textbf{A1 (effective encodings).}
+There exist injective maps
+\[
+\encQ:\mathcal Q\to\bits,\quad
+\encT:\mathcal T\to\bits,\quad
+\encY:\mathcal Y\to\bits,
+\]
+and \(\encY^{-1}\) is polynomial-time computable on \(\mathrm{im}(\encY)\).
+We fix the pair encoding
+\(\langle u,v\rangle \defeq 1^{|u|}0uv\).
+For \((q,T)\in\mathcal D\), define
+\(x(q,T)\defeq \langle \encQ(q),\encT(T)\rangle\).
+
+\medskip
+\noindent
+\textbf{A2\('\boldsymbol'\) (polylogarithmic-depth circuit family for the encoded solver).}
+There exist an integer \(k\ge 1\), polynomials \(s,\ell:\mathbb N\to\mathbb N\), a total function
+\(F:\bits\to\bits\),
+and a family \(\{C_n\}_{n\ge 1}\) such that:
+
+\begin{enumerate}
+    \item for every~\(n\), \(C_n\) is an \(n\)-input, \(\ell(n)\)-output bounded-fan-in Boolean circuit;
+    \item for every~\(n\),
+    \(\size(C_n)\le s(n)\) and
+    \(\depth(C_n)\le \lceil \log n\rceil^{k}\);
+    \item for every~\(n\) and every \(y\in\bitn{n}\),
+    \(|F(y)|\le \ell(n)-1\);
+    \item for every~\(n\) and every \(y\in\bitn{n}\),
+    \(C_n(y)=\overline{F}_n(y)\),
+    where
+    \(\overline{F}_n(y)\defeq 1^{|F(y)|}\,0\,F(y)\,0^{\,\ell(n)-|F(y)|-1}\in\bitn{\ell(n)}\);
+    \item for every \((q,T)\in\mathcal D\),
+    \(F(x(q,T))=\encY(A(q,T))\).
+\end{enumerate}
+
+\medskip
+\noindent
+\textbf{A3 (instancewise local recoverability of the table encoding).}
+Fix \((q,T)\in\mathcal D\), and write
+\(\encT(T)=t_1t_2\cdots t_m\in\bitn{m}\).
+For every \(i\in[m]\), there exist:
+(i)~a retrieval instruction string~\(\rho_i\); and
+(ii)~a polynomial-time computable map~\(\eta_i\);
+such that the retrieval node labeled~\(\rho_i\) returns a localized subtable
+\(\Gamma_i\subseteq T\)
+and
+\(\eta_i(\Gamma_i)=t_i\).
+
+\medskip
+\noindent
+\textbf{A4 (reasoning-node expressivity).}
+For every fixed polynomial-time computable function~\(h\) on ordered tuples of predecessor outputs, there exists a reasoning instruction string whose execution computes~\(h\) exactly.
+In particular, reasoning nodes can implement
+\(\neg\), \(\wedge\), \(\vee\),
+the constant functions~\(0\) and~\(1\) on the empty tuple, the maps~\(\eta_i\) from~A3, the identity map on one bit, the decoder map~\(\Dec_n\) defined below, and the map~\(\encY^{-1}\) on~\(\mathrm{im}(\encY)\).
+
+\medskip
+\noindent
+\textbf{A5 (singleton terminal aggregation).}
+If~\(G\) has exactly one terminal reasoning node~\(v^\star\), then the final answer is
+\(\hat y=\omega_{v^\star}\).
+
+\paragraph{Auxiliary decoder.}
+For every~\(n\), define
+\(\Dec_n:\bitn{\ell(n)}\to\bits\)
+by
+\[
+\Dec_n(w)\defeq
+\begin{cases}
+u, & \text{if } w=1^{|u|}0u0^{\,\ell(n)-|u|-1}\text{ for some }u\in\{0,1\}^{\le \ell(n)-1},\\[4pt]
+\epsilon, & \text{otherwise}.
+\end{cases}
+\]
+Then, by A2\('\).4,
+\(\Dec_n(\overline{F}_n(y))=F(y)\)
+for every \(y\in\bitn{n}\).
+
+\begin{proposition}\label{prop:nc-dag}
+Assume A1, A2\('\), A4, and A5. Fix \((q,T)\in\mathcal D\), and assume A3 holds for this instance.
+Then there exists a valid LTQA-DAG \(G_{q,T}\) such that execution of \(G_{q,T}\) on \((q,T)\) outputs \(\hat y=A(q,T)\).
+Moreover, there exists a polynomial~\(r\), depending only on the polynomials~\(s\) and~\(\ell\) from A2\('\), such that
+\[
+|V(G_{q,T})|\le r\!\bigl(|x(q,T)|\bigr)
+\]
+and
+\[
+\depth(G_{q,T})\le \lceil \log |x(q,T)|\rceil^{k}+5.
+\]
+In particular,
+\[
+|V(G_{q,T})|\le \operatorname{poly}(|x(q,T)|),
+\quad
+\depth(G_{q,T})=O(\log^{k}|x(q,T)|).
+\]
+\end{proposition}
+
+\begin{proof}
+Fix \((q,T)\in\mathcal D\).
+Write
+\(a\defeq \encQ(q)\in\bitn{r}\),
+\(t\defeq \encT(T)=t_1\cdots t_m\in\bitn{m}\),
+and
+\(x\defeq x(q,T)=\langle a,t\rangle = 1^{r}0at\in\bitn{n}\),
+\(n=|x|=2r+1+m\).
+
+By A2\('\), there is an \(n\)-input, \(\ell(n)\)-output circuit~\(C_n\) such that
+\(C_n(x)=\overline{F}_n(x)\),
+\(\size(C_n)\le s(n)\), and
+\(\depth(C_n)\le \lceil \log n\rceil^{k}\).
+
+\paragraph{1. A harmless normalization of the circuit.}
+We first normalize~\(C_n\) without increasing size or depth.
+
+If a two-input \(\wedge\)-gate or \(\vee\)-gate of~\(C_n\) receives both incoming wires from the same predecessor vertex~\(u\), then the gate computes the same Boolean function as~\(u\), since
+\(b\wedge b=b\) and \(b\vee b=b\)
+for every \(b\in\{0,1\}\).
+Replacing such a gate by the predecessor~\(u\) in all outgoing wires preserves the function computed by the circuit and does not increase the number of gates or the gate depth.
+Applying this replacement repeatedly, we may assume that every two-input gate of~\(C_n\) has two distinct predecessors.
+
+We continue to denote the normalized circuit by~\(C_n\).
+All bounds from A2\('\) still hold for it.
+
+\paragraph{2. Input-position source nodes.}
+We now construct source nodes corresponding to the~\(n\) input positions of~\(C_n\).
+
+\medskip
+\noindent
+\emph{Table-bit sources.}
+For each \(i\in[m]\), create a retrieval node
+\(u_i=(i,\rho_i,\textsc{Retrieval})\)
+with no predecessors.
+On input \((q,T)\), node~\(u_i\) outputs the localized subtable \(\Gamma_i\subseteq T\) from A3.
+
+For each \(i\in[m]\), create a reasoning node
+\(u_i'=(m+i,\sigma_i,\textsc{Reasoning})\)
+with ordered predecessor list
+\(\pi(u_i')=(u_i)\),
+where~\(\sigma_i\) is an instruction string computing~\(\eta_i\).
+Its output is
+\(\omega_{u_i'}=\eta_i(\Gamma_i)=t_i\in\{0,1\}\).
+
+\medskip
+\noindent
+\emph{Constant prefix sources.}
+The first \(2r+1\) bits of \(x=1^{r}0at\) are fixed once the instance \((q,T)\) is fixed.
+For each \(p\in\{1,\dots,2r+1\}\), let \(b_p\in\{0,1\}\) denote the \(p\)-th bit of the prefix~\(1^{r}0a\).
+Choose fresh identifiers \(K_1,\dots,K_{2r+1}\), different from all identifiers already used, and create reasoning nodes
+\(c_p=(K_p,\kappa_p,\textsc{Reasoning})\),
+\(p\in\{1,\dots,2r+1\}\),
+with empty predecessor lists
+\(\pi(c_p)=()\).
+The instruction string~\(\kappa_p\) computes the constant function with value~\(b_p\).
+Therefore
+\(\omega_{c_p}=b_p\)
+for every \(p\in\{1,\dots,2r+1\}\).
+
+\medskip
+\noindent
+\emph{Input-position map.}
+Define, for each input position \(j\in\{1,\dots,n\}\), a source node~\(s_j\) by
+\[
+s_j\defeq
+\begin{cases}
+c_j, & \text{if } 1\le j\le 2r+1,\\[4pt]
+u'_{\,j-(2r+1)}, & \text{if } 2r+2\le j\le n.
+\end{cases}
+\]
+Then, for each \(j\in\{1,\dots,n\}\), \(\omega_{s_j}\in\{0,1\}\) and
+\((\omega_{s_1},\dots,\omega_{s_n})=x\).
+
+\paragraph{3. Circuit-simulation layer.}
+For every gate~\(g\) of~\(C_n\), create one reasoning node~\(v_g\).
+If~\(g\) is a \(\neg\)-gate, then~\(v_g\) computes negation; if~\(g\) is a \(\wedge\)-gate, then~\(v_g\) computes conjunction; if~\(g\) is a \(\vee\)-gate, then~\(v_g\) computes disjunction.
+
+The ordered predecessor list \(\pi(v_g)\) is defined from the ordered list of incoming wires of~\(g\) as follows:
+\begin{itemize}
+    \item if an incoming wire of~\(g\) comes from the \(j\)-th input vertex of~\(C_n\), then the corresponding predecessor is~\(s_j\);
+    \item if an incoming wire of~\(g\) comes from another gate~\(g'\) of~\(C_n\), then the corresponding predecessor is~\(v_{g'}\).
+\end{itemize}
+Because every two-input gate of~\(C_n\) has two distinct predecessors after the normalization step, the list \(\pi(v_g)\) contains no repeated node.
+
+Since~\(C_n\) is acyclic, the directed graph induced by the gate nodes \(\{v_g\}\) is acyclic.
+Thus the circuit-simulation layer is acyclic.
+
+\paragraph{4. Output-copy layer.}
+Let the \(\ell(n)\) designated outputs of~\(C_n\) be \(q_1,\dots,q_{\ell(n)}\).
+For each \(j\in[\ell(n)]\), choose a fresh identifier~\(L_j\) and create a reasoning node
+\(o_j=(L_j,\iota,\textsc{Reasoning})\),
+where~\(\iota\) is an instruction string computing the identity on one bit.
+Define its ordered predecessor list by
+\[
+\pi(o_j)=
+\begin{cases}
+(v_g), & \text{if } q_j \text{ is a gate } g \text{ of } C_n,\\[4pt]
+(s_p), & \text{if } q_j \text{ is the } p\text{-th input vertex of } C_n.
+\end{cases}
+\]
+Then \(\omega_{o_j}\in\{0,1\}\), and the ordered tuple
+\((\omega_{o_1},\dots,\omega_{o_{\ell(n)}})\)
+is exactly the output vector of~\(C_n\).
+Because the nodes~\(o_j\) are distinct, the predecessor list of the decoder node below contains distinct predecessors, even if two designated outputs of~\(C_n\) are the same circuit vertex.
+
+\paragraph{5. Decoding layer.}
+Choose fresh identifiers \(N_1,N_2\), different from all identifiers already used.
+Define the function
+\(\delta_n:\{0,1\}^{\ell(n)}\to\bits\),
+\(\delta_n(b_1,\dots,b_{\ell(n)})\defeq \Dec_n(b_1\cdots b_{\ell(n)})\).
+By A4, there exists a reasoning instruction string computing~\(\delta_n\).
+Add a reasoning node
+\(d=(N_1,\delta_n,\textsc{Reasoning})\)
+with ordered predecessor list
+\(\pi(d)=(o_1,\dots,o_{\ell(n)})\).
+Its output is
+\(\omega_d=\Dec_n(\omega_{o_1}\cdots \omega_{o_{\ell(n)}})\).
+
+Add a final reasoning node
+\(v^\star=(N_2,\iota_Y,\textsc{Reasoning})\)
+with ordered predecessor list
+\(\pi(v^\star)=(d)\),
+where~\(\iota_Y\) computes \(\encY^{-1}\) on \(\mathrm{im}(\encY)\).
+Its output is
+\(\omega_{v^\star}=\encY^{-1}(\omega_d)\).
+
+This completes the definition of~\(G_{q,T}\).
+
+\paragraph{6. Correctness.}
+First, by construction of the source nodes,
+\((\omega_{s_1},\dots,\omega_{s_n})=x\).
+
+We claim that the circuit-simulation layer computes exactly the values of the gates of~\(C_n\) on input~\(x\).
+This is proved by induction on a topological ordering of the gates of~\(C_n\).
+
+Let~\(g\) be a gate of~\(C_n\).
+Assume inductively that for every predecessor gate~\(g'\) of~\(g\), the node~\(v_{g'}\) outputs the value of~\(g'\) on input~\(x\).
+Consider the ordered predecessor list \(\pi(v_g)\).
+Each predecessor in this list is either:
+\begin{itemize}
+    \item a node~\(s_j\), whose output is the value of the \(j\)-th input bit of~\(x\); or
+    \item a node~\(v_{g'}\), whose output is the value of the predecessor gate~\(g'\) on input~\(x\), by the induction hypothesis.
+\end{itemize}
+Therefore the ordered tuple of predecessor outputs of~\(v_g\) is exactly the ordered tuple of Boolean values carried by the incoming wires of~\(g\) on input~\(x\).
+Because~\(v_g\) computes the same Boolean operation as~\(g\), its output equals the value of~\(g\) on input~\(x\).
+This proves the claim for all gates of~\(C_n\).
+
+Hence, for every designated output~\(q_j\) of~\(C_n\), the predecessor of~\(o_j\) carries exactly the \(j\)-th output bit of \(C_n(x)\), and since~\(o_j\) computes the identity on one bit,
+\((\omega_{o_1},\dots,\omega_{o_{\ell(n)}})=C_n(x)=\overline{F}_n(x)\).
+Therefore
+\(\omega_d = \Dec_n(\overline{F}_n(x)) = F(x)\).
+By A2\('\).5,
+\(F(x)=F(x(q,T))=\encY(A(q,T))\).
+Therefore
+\(\omega_{v^\star} = \encY^{-1}(\omega_d) = \encY^{-1}(\encY(A(q,T))) = A(q,T)\).
+
+The node~\(v^\star\) is the unique terminal reasoning node of~\(G_{q,T}\).
+Hence, by A5,
+\(\hat y=\omega_{v^\star}=A(q,T)\).
+This proves correctness.
+
+\paragraph{7. Validity.}
+The graph~\(G_{q,T}\) is finite.
+Each retrieval node~\(u_i\) has no predecessors.
+Each node~\(u_i'\) has the single predecessor~\(u_i\).
+Each constant source node~\(c_p\) has an empty predecessor list.
+The circuit-simulation layer is acyclic because it is induced by the acyclic circuit~\(C_n\).
+Each output-copy node~\(o_j\) has a single predecessor in an earlier layer.
+The node~\(d\) has predecessors only in the output-copy layer, and~\(v^\star\) has the single predecessor~\(d\).
+Therefore~\(G_{q,T}\) is acyclic.
+By construction, identifiers are unique and every edge reference is well formed.
+Hence~\(G_{q,T}\) is a valid LTQA-DAG.
+
+\paragraph{8. Size bound.}
+The graph contains:
+\begin{itemize}
+    \item \(m\) retrieval nodes~\(u_i\);
+    \item \(m\) reasoning nodes~\(u_i'\);
+    \item \(2r+1\) constant source nodes~\(c_p\);
+    \item one reasoning node~\(v_g\) for each gate~\(g\) of~\(C_n\);
+    \item \(\ell(n)\) output-copy reasoning nodes~\(o_j\);
+    \item the two reasoning nodes~\(d\) and~\(v^\star\).
+\end{itemize}
+Hence
+\(|V(G_{q,T})| = m+m+(2r+1)+\size(C_n)+\ell(n)+2\).
+Since \(n=2r+1+m\), this becomes
+\(|V(G_{q,T})| = n+m+\size(C_n)+\ell(n)+2\).
+Using \(m\le n\) and \(\size(C_n)\le s(n)\), we obtain
+\(|V(G_{q,T})| \le 2n+s(n)+\ell(n)+2\).
+Because~\(s\) and~\(\ell\) are polynomials, there exists a polynomial~\(r\), depending only on~\(s\) and~\(\ell\), such that
+\(|V(G_{q,T})|\le r(n)=r(|x(q,T)|)\).
+
+\paragraph{9. Depth bound.}
+Every directed path in~\(G_{q,T}\) has one of the following two forms:
+\begin{itemize}
+  \item \(u_i \to u_i' \to \text{(circuit-simulation path)} \to o_j \to d \to v^\star\), or
+  \item \(c_p \to \text{(circuit-simulation path)} \to o_j \to d \to v^\star\).
+\end{itemize}
+The middle segment contains at most \(\depth(C_n)\) circuit-gate nodes.
+Hence the first type of path has at most \(\depth(C_n)+5\) vertices, and the second type has at most \(\depth(C_n)+4\) vertices.
+Therefore
+\(\depth(G_{q,T})\le \depth(C_n)+5\).
+Using \(\depth(C_n)\le \lceil \log n\rceil^{k}\), we obtain
+\[
+\depth(G_{q,T})
+\le
+\lceil \log n\rceil^{k}+5
+=
+\lceil \log |x(q,T)|\rceil^{k}+5.
+\]
+Hence
+\(\depth(G_{q,T})=O(\log^{k}|x(q,T)|)\).
+
+The proposition follows.
+\end{proof}
+
+\begin{remark}
+The proof does not invoke the nonuniform simulation theorem \(\mathbf P\subseteq \mathbf P/\mathrm{poly}\). The polylogarithmic depth bound is inherited directly from the stronger circuit-depth assumption A2\('\). The constructed DAG has the circuit depth plus a constant additive overhead contributed by the bit-extraction layer, the constant-source layer, the output-copy layer, and the two final decoding nodes.
+\end{remark}
+
+\section{Original DAG-Generation Prompt}\label{app:original-prompt}
+
+The following is the original prompt template used by AixelAsk for DAG generation. Jinja2 placeholders are shown verbatim.
+
+\begin{small}
+\begin{verbatim}
+### Instruction
+You are provided with a sample from a large table
+and a related question. Your task is to create a
+directed acyclic graph (DAG) as a structured plan
+to answer the question. Each node in the DAG must
+contain:
+
+1. A clearly defined Sub-Level-Question closely
+   aligned with the phrasing in the table's rows
+   and columns.
+2. An Action indicating the operation to perform:
+   - Retrieval: Search the entire large table using
+     the Sub-Level-Question to identify relevant
+     rows or columns.
+   - Reasoning: Utilize retrieved data from previous
+     stages and the Sub-Level-Question to infer or
+     calculate the answer.
+3. A Top k value indicating the number of rows
+   required from the retrieval step:
+   - Set Top k to "all" for questions involving
+     superlative terms ("highest", "lowest",
+     "most", etc.), averages, totals, or counting
+     across all rows.
+   - Set Top k to "1" for questions retrieving a
+     specific row.
+
+Note:
+    When the Action is set to "Retrieval", the
+    Sub-Level-Question should closely match the
+    phrasing and terminology used in the original
+    table schema, including the column names, row
+    descriptions, and values. This alignment is
+    important to facilitate accurate semantic
+    similarity matching and retrieval of relevant
+    rows and columns from the large table in the
+    subsequent stage.
+
+### Important Rules:
+1. Each DAG must end with at least one reasoning
+   node.
+2. Ensure the graph structure is acyclic.
+3. Only output the DAG. Do not include any
+   explanation, reasoning process, or extra text.
+   Only output a single valid JSON array.
+
+### Output Format (strictly follow):
+[
+    {"NodeID": nodeid,
+     "Sub-Level-Question": "...",
+     "Action": "retrieval" or "reasoning",
+     "Top k": "Number or 'all'",
+     "Next": nodeid},
+    ...
+]
+
+### Example
+
+{{ fewshot }}
+
+### Now, generate a structured DAG for the
+following question:
+
+Question:
+{{ question }}
+
+Sampled Table:
+{{ table }}
+
+Output:
+\end{verbatim}
+\end{small}
+
+\section{Extended Few-Shot DAG-Generation Prompt}\label{app:extended-prompt}
+
+The following is our modified prompt that adds a minimal-depth instruction and uses the extended few-shot set (Section~\ref{subsec:diffs-from-original}).
+
+\begin{small}
+\begin{verbatim}
+### Instruction
+You are provided with a sample from a large table
+and a related question. Your task is to create a
+directed acyclic graph (DAG) as a structured plan
+to answer the question. Each node in the DAG must
+contain:
+
+1. A clearly defined Sub-Level-Question closely
+   aligned with the phrasing in the table's rows
+   and columns.
+2. An Action indicating the operation to perform:
+   - Retrieval: Search the entire large table using
+     the Sub-Level-Question to identify relevant
+     rows or columns.
+   - Reasoning: Utilize retrieved data from previous
+     stages and the Sub-Level-Question to infer or
+     calculate the answer.
+3. A Top k value indicating the number of rows
+   required from the retrieval step:
+   - Set Top k to "all" for questions involving
+     superlative terms ("highest", "lowest",
+     "most", etc.), averages, totals, or counting
+     across all rows.
+   - Set Top k to "1" for questions retrieving a
+     specific row.
+
+Prefer minimal-depth, maximally-parallel DAGs:
+place independent retrieval nodes at the same depth
+level rather than chaining them sequentially.
+
+Note:
+    When the Action is set to "Retrieval", the
+    Sub-Level-Question should closely match the
+    phrasing and terminology used in the original
+    table schema, including the column names, row
+    descriptions, and values. This alignment is
+    important to facilitate accurate semantic
+    similarity matching and retrieval of relevant
+    rows and columns from the large table in the
+    subsequent stage.
+
+### Important Rules:
+1. Each DAG must end with at least one reasoning
+   node.
+2. Ensure the graph structure is acyclic.
+3. Only output the DAG. Do not include any
+   explanation, reasoning process, or extra text.
+   Only output a single valid JSON array.
+
+### Output Format (strictly follow):
+[
+    {"NodeID": nodeid,
+     "Sub-Level-Question": "...",
+     "Action": "retrieval" or "reasoning",
+     "Top k": "Number or 'all'",
+     "Next": nodeid},
+    ...
+]
+
+### Example
+
+{{ fewshot }}
+
+### Now, generate a structured DAG for the
+following question:
+
+Question:
+{{ question }}
+
+Sampled Table:
+{{ table }}
+
+Output:
+\end{verbatim}
+\end{small}
+
+\section{Detailed Per-Seed Main Results}\label{app:detailed-main}
+
+Table~\ref{tab:main-results-detailed} provides the full per-seed breakdown corresponding to the aggregated Table~\ref{tab:main-results} in the main paper.
+
+\begin{table*}[ht]
+  \centering
+  \scriptsize
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{ll|ccccccc|ccccccc|ccccccc}
+    \toprule
+    Configuration & Seed & \multicolumn{7}{c|}{Correctness} & \multicolumn{7}{c|}{Validity} & \multicolumn{7}{c}{Depth} \\
+    \cmidrule(lr){3-9} \cmidrule(lr){10-16} \cmidrule(lr){17-23}
+    & & mean & var & min & median & max & p90 & p95 & mean & var & min & median & max & p90 & p95 & mean & var & min & median & max & p90 & p95 \\
+    \midrule
+    \multirow{3}{*}{Default} & 13 & \tabrow \\
+    & 42 & 0.2503 & 0.1876 & 0.0 & 0.0 & 1.0 & 1.0 & 1.0 & 0.7961 & 0.1623 & 0.0 & 1.0 & 1.0 & 1.0 & 1.0 & 2.3406 & 0.6060 & 2.0 & 2.0 & 11.0 & 3.0 & 3.0 \\
+    & 100 & \tabrow \\
+    \midrule
+    \multirow{3}{*}{Min-depth prompt} & 13 & \tabrow \\
+    & 42 & \tabrow \\
+    & 100 & \tabrow \\
+    \midrule
+    \multirow{3}{*}{Extended few-shot} & 13 & \tabrow \\
+    & 42 & \tabrow \\
+    & 100 & \tabrow \\
+    \midrule
+    \multirow{3}{*}{\methodname} & 13 & \tabrow \\
+    & 42 & \tabrow \\
+    & 100 & \tabrow \\
+    \bottomrule
+  \end{tabular}%
+  }
+  \caption{Detailed per-seed results corresponding to Table~\ref{tab:main-results}: correctness, validity, and depth statistics (mean, var, min, median, max, p90, p95) per configuration and seed.}
+  \label{tab:main-results-detailed}
+\end{table*}
+
+\section{Detailed Per-Seed Execution Statistics}\label{app:detailed-exec}
+
+Table~\ref{tab:exec-stats-detailed} provides the full per-seed breakdown corresponding to the aggregated Table~\ref{tab:exec-stats} in the main paper.
+
+\begin{table*}[ht]
+  \centering
+  \scriptsize
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{ll|ccccccc|ccccccc|ccccccc|ccccccc}
+    \toprule
+    Configuration & Seed & \multicolumn{7}{c|}{Frontier width} & \multicolumn{7}{c|}{Latency} & \multicolumn{7}{c|}{Input tokens} & \multicolumn{7}{c}{Output tokens} \\
+    \cmidrule(lr){3-9} \cmidrule(lr){10-16} \cmidrule(lr){17-23} \cmidrule(lr){24-30}
+    & & mean & var & min & median & max & p90 & p95 & mean & var & min & median & max & p90 & p95 & mean & var & min & median & max & p90 & p95 & mean & var & min & median & max & p90 & p95 \\
+    \midrule
+    \multirow{3}{*}{Default} & 13 & \tabrowfour \\
+    & 42 & 1.0112 & 0.0108 & 1.0 & 1.0 & 3.0 & 1.0 & 1.0 & 15.8474 & -- & 4.4993 & 9.9997 & 118.5644 & 35.3871 & 46.0085 & 10075.48 & -- & -- & -- & -- & -- & -- & 427.86 & -- & -- & -- & -- & -- & -- \\
+    & 100 & \tabrowfour \\
+    \midrule
+    \multirow{3}{*}{Min-depth prompt} & 13 & \tabrowfour \\
+    & 42 & \tabrowfour \\
+    & 100 & \tabrowfour \\
+    \midrule
+    \multirow{3}{*}{Extended few-shot} & 13 & \tabrowfour \\
+    & 42 & \tabrowfour \\
+    & 100 & \tabrowfour \\
+    \midrule
+    \multirow{3}{*}{\methodname} & 13 & \tabrowfour \\
+    & 42 & \tabrowfour \\
+    & 100 & \tabrowfour \\
+    \bottomrule
+  \end{tabular}%
+  }
+  \caption{Detailed per-seed results corresponding to Table~\ref{tab:exec-stats}: frontier width, latency, input tokens, and output tokens (mean, var, min, median, max, p90, p95) per configuration and seed.}
+  \label{tab:exec-stats-detailed}
+\end{table*}
+
+\end{document}

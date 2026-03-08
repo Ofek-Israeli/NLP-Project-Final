@@ -1,0 +1,15 @@
+{
+  "total_items": 863,
+  "total_llm_calls": 6142,
+  "total_prompt_tokens": 23454344,
+  "total_completion_tokens": 682387,
+  "total_tokens": 24136731,
+  "mean_prompt_tokens_per_item": 27177.69,
+  "mean_completion_tokens_per_item": 790.71,
+  "mean_item_latency_sec": 27.572,
+  "p50_item_latency_sec": 16.6139,
+  "p90_item_latency_sec": 60.384,
+  "p95_item_latency_sec": 71.2793,
+  "max_item_latency_sec": 160.5876,
+  "min_item_latency_sec": 5.6108
+}
